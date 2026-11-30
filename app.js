@@ -153,8 +153,8 @@ function normPlan(p) {
 }
 let draftT;
 function saveDraft() { clearTimeout(draftT); draftT = setTimeout(() => DB.put("meta", S.draft, "draft").catch(() => {}), 250); }
-const savePlan = () => DB.put("meta", S.plan, "plan");
-const saveSettings = () => DB.put("meta", S.settings, "settings");
+const savePlan = () => { markDirty(); return DB.put("meta", S.plan, "plan"); };
+const saveSettings = () => { markDirty(); return DB.put("meta", S.settings, "settings"); };
 
 /* ================= derived ================= */
 const allSlots = () => ORDER.flatMap(t => S.plan[t].map(s => ({ ...s, type: t })));
@@ -550,6 +550,7 @@ function vPlan() {
         <label>Sessions per week<input class="in" name="weeklyTarget" inputmode="numeric" value="${esc(st.weeklyTarget)}"></label>
         <button class="btn grad">Save settings</button>
       </form></section>
+    ${driveCard()}
     <section class="card"><h2>Your data</h2>
       <p class="muted small">Everything is stored on this device${DB.kind === "idb" ? "" : " (" + DB.kind + " storage)"}. Export a backup now and then.</p>
       <div class="row wrap">
@@ -561,7 +562,7 @@ function vPlan() {
         <button class="mini" data-act="resetplan">${S.arm === "resetplan" ? "Tap again to reset plan" : "Reset plan to default"}</button>
         <button class="mini danger" data-act="wipe">${S.arm === "wipe" ? "Tap again: delete ALL data" : "Delete all data"}</button>
       </div></section>
-    <p class="muted small center">Gym Log · local-first · v2.0</p>
+    <p class="muted small center">Gym Log · local-first · v2.1</p>
   </div>`;
 }
 function planRow(t, sl, i) {
@@ -639,7 +640,7 @@ async function finish() {
   const ts = Date.now(), s = { id: uid("s"), type: d.type, date: todayISO(), ts, exercises, notes: (d.notes || "").trim(), durationMin: d.startedAt ? Math.max(1, Math.round((ts - d.startedAt) / 60000)) : null };
   const prs = sessionPRs(s);
   try { await DB.put("sessions", s); } catch (e) { toast("Couldn't save. Is storage full?"); return; }
-  S.sessions.unshift(s); S.draft = newDraft(nextType()); await DB.put("meta", S.draft, "draft").catch(() => {});
+  S.sessions.unshift(s); S.draft = newDraft(nextType()); await DB.put("meta", S.draft, "draft").catch(() => {}); markDirty();
   stopRest(); render(); window.scrollTo(0, 0);
   const sets = exercises.reduce((n, e) => n + e.sets.length, 0), vol = sessionVolume(s);
   openSheet(`<div class="done-sheet" style="--tc:${TYPES[s.type].color}">
@@ -653,6 +654,7 @@ async function finish() {
     </div>
     ${prs.length ? `<ul class="slist">${prs.map(p => `<li><span>${esc(p)}</span><span class="pill gold sm">PR</span></li>`).join("")}</ul>` : `<p class="muted small">No PRs today. Consistency is the PR.</p>`}
     <p class="muted small">Week: ${weekCount(0)}/${S.settings.weeklyTarget} sessions. Next up: <b>${TYPES[S.draft.type].name}</b>.</p>
+    ${driveLine()}
     <button class="btn primary big" data-act="closesheet">Nice</button></div>`);
   confetti(prs.length ? 160 : 90);
 }
@@ -673,7 +675,7 @@ async function saveWeight(date, kg) {
   const rec = { date, kg: Math.round(kg * 100) / 100 };
   await DB.put("weights", rec);
   S.weights = S.weights.filter(w => w.date !== date).concat(rec).sort((a, b) => (a.date < b.date ? -1 : 1));
-  return true;
+  markDirty(); return true;
 }
 
 /* ================= rest timer ================= */
@@ -715,7 +717,8 @@ function confetti(n = 120, ox, oy) {
 
 /* ================= export / import ================= */
 function download(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
-function exportJSON() { download(`gymlog-backup-${todayISO()}.json`, JSON.stringify({ app: "gymlog", version: 2, exportedAt: new Date().toISOString(), plan: S.plan, settings: S.settings, sessions: S.sessions, weights: S.weights }, null, 1), "application/json"); }
+const backupData = () => ({ app: "gymlog", version: 2, exportedAt: new Date().toISOString(), plan: S.plan, settings: S.settings, sessions: S.sessions, weights: S.weights });
+function exportJSON() { download(`gymlog-backup-${todayISO()}.json`, JSON.stringify(backupData(), null, 1), "application/json"); }
 function exportCSV() {
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`, rows = [["date", "session", "exercise", "set", "weight_kg", "reps"].join(",")];
   for (const s of [...S.sessions].reverse()) for (const e of s.exercises) e.sets.forEach((st, i) => rows.push([s.date, TYPES[s.type]?.name, q(e.ex), i + 1, st.w, st.r].join(",")));
@@ -741,8 +744,135 @@ async function importFile(file) {
     for (const s of data.sessions) await DB.put("sessions", s);
     for (const w of data.weights) if (w && w.date && +w.kg) await DB.put("weights", { date: w.date, kg: +w.kg });
     await DB.put("meta", data.plan, "plan"); await DB.put("meta", data.settings, "settings");
-    await loadAll(); render(); toast(`Imported ${data.sessions.length} sessions`);
+    await loadAll(); markDirty(); render(); toast(`Imported ${data.sessions.length} sessions`);
   } catch (e) { toast("Import failed: " + (e.message || e)); }
+}
+
+/* ================= Google Drive backup =================
+   No server: the browser gets a short-lived access token from Google (OAuth implicit flow, full-page
+   redirect, which works inside a home-screen app) and saves one JSON file in Drive's hidden app folder.
+   Scope drive.appdata = this app can only see its own files, nothing else in your Drive. */
+const GD = { SCOPE: "https://www.googleapis.com/auth/drive.appdata", FILE: "gymlog-backup.json", SNAP: "gymlog-week-", KEEP: 8, busy: false, t: null };
+const gGet = k => { try { return JSON.parse(localStorage.getItem("gl-g-" + k)); } catch (e) { return null; } };
+const gSet = (k, v) => { try { v == null ? localStorage.removeItem("gl-g-" + k) : localStorage.setItem("gl-g-" + k, JSON.stringify(v)); } catch (e) {} };
+const gToken = () => { const t = gGet("token"); return t && t.exp > Date.now() ? t.t : null; };
+const gRedirect = () => location.origin + location.pathname.replace(/index\.html$/, "");
+const gClient = () => (S.settings.gClientId || "").trim();
+
+function gConnect(pending) {
+  if (DEMO) return toast("Drive backup is off in demo mode");
+  if (!gClient()) { go("plan"); return toast("Add your Google Client ID first"); }
+  if (!navigator.onLine) return toast("You're offline");
+  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  gSet("state", state); gSet("pending", pending || "backup");
+  const q = new URLSearchParams({ client_id: gClient(), redirect_uri: gRedirect(), response_type: "token", scope: GD.SCOPE, include_granted_scopes: "true", state });
+  location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + q;
+}
+/* Runs first on boot: picks the token out of the #fragment Google sends back. */
+function cleanAuthHash() { if (/access_token|error=/.test(location.hash)) try { history.replaceState(null, "", location.pathname + location.search + "#plan"); } catch (e) { location.hash = "plan"; } }
+function readAuthRedirect() {
+  const hash = location.hash.slice(1); if (!/(^|&)(access_token|error)=/.test(hash)) return null;
+  const p = new URLSearchParams(hash), state = gGet("state"), pending = gGet("pending");
+  gSet("state", null); gSet("pending", null);
+  cleanAuthHash(); S.tab = "plan";
+  if (!state || p.get("state") !== state) return { error: "Sign-in check failed. Try again." };
+  if (p.get("error")) return { error: p.get("error") === "access_denied" ? "Google access was cancelled" : "Google sign-in error: " + p.get("error") };
+  if (!(p.get("scope") || "").includes("drive.appdata")) return { error: "Drive permission wasn't granted. Tick the box on Google's screen." };
+  gSet("token", { t: p.get("access_token"), exp: Date.now() + (Math.max(300, +p.get("expires_in") || 3600) - 120) * 1000 });
+  return { action: pending || "backup" };
+}
+async function afterAuth(r) {
+  if (r.error) return toast(r.error);
+  toast("Google Drive connected ☁️");
+  if (r.action === "restore") await gRestore(); else await gBackup(true);
+}
+async function gFetch(url, opt = {}) {
+  const tok = gToken(); if (!tok) throw new Error("auth");
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: "Bearer " + tok } });
+  if (r.status === 401) { gSet("token", null); throw new Error("auth"); }
+  if (!r.ok) { let m = ""; try { m = (await r.json()).error?.message || ""; } catch (e) {} throw new Error(`Drive ${r.status}${m ? ": " + m : ""}`); }
+  return r;
+}
+const gList = async q => ((await (await gFetch("https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ spaces: "appDataFolder", q, orderBy: "modifiedTime desc", pageSize: "50", fields: "files(id,name,modifiedTime,appProperties)" }))).json()).files || []);
+async function gUpload(name, data, id) {
+  const b = "gl" + Math.random().toString(36).slice(2), meta = { name, mimeType: "application/json", appProperties: { sessions: String(data.sessions.length), weights: String(data.weights.length) } };
+  if (!id) meta.parents = ["appDataFolder"];
+  const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(data)}\r\n--${b}--`;
+  const url = "https://www.googleapis.com/upload/drive/v3/files" + (id ? "/" + id : "") + "?uploadType=multipart&fields=id";
+  return (await (await gFetch(url, { method: id ? "PATCH" : "POST", headers: { "Content-Type": "multipart/related; boundary=" + b }, body })).json()).id;
+}
+/* Saves the main file plus one snapshot per week (last 8 kept), so a bad save can be undone. */
+async function gBackup(manual) {
+  if (GD.busy || DEMO) return; if (!gToken()) { if (manual) gConnect("backup"); return; }
+  const data = backupData();
+  if (!data.sessions.length && !data.weights.length) { if (manual) toast("Nothing to back up yet"); return; }
+  GD.busy = true; renderIfPlan();
+  try {
+    const [main] = await gList(`name='${GD.FILE}'`), remoteN = +(main?.appProperties?.sessions || 0);
+    if (main && remoteN > data.sessions.length && S.arm !== "goverwrite") {
+      gSet("status", { warn: `Drive has ${remoteN} sessions, this phone has ${data.sessions.length}. Restore first.` });
+      if (manual) { S.arm = "goverwrite"; toast("Drive has more sessions. Restore, or tap Back up again to overwrite"); }
+      return;
+    }
+    S.arm = null;
+    await gUpload(GD.FILE, data, main?.id);
+    const snapName = GD.SNAP + iso(monday(new Date())) + ".json", snaps = await gList(`name contains '${GD.SNAP}'`);
+    const cur = snaps.find(f => f.name === snapName); await gUpload(snapName, data, cur?.id);
+    const old = snaps.filter(f => f.name !== snapName).sort((a, b) => (a.name < b.name ? 1 : -1)).slice(GD.KEEP - 1);
+    for (const f of old) await gFetch("https://www.googleapis.com/drive/v3/files/" + f.id, { method: "DELETE" }).catch(() => {});
+    gSet("dirty", null); gSet("status", { at: Date.now(), n: data.sessions.length, w: data.weights.length });
+    if (manual) toast("Backed up to Drive ☁️");
+  } catch (e) {
+    if (e.message === "auth") { gSet("status", { ...(gGet("status") || {}), warn: "Sign-in expired. Tap Connect to back up." }); if (manual) gConnect("backup"); }
+    else { gSet("status", { ...(gGet("status") || {}), warn: "Last backup failed: " + e.message }); if (manual) toast("Backup failed: " + e.message); }
+  } finally { GD.busy = false; renderIfPlan(); }
+}
+/* Restore merges: adds sessions and weigh-ins from Drive that this phone doesn't have. Nothing is deleted. */
+async function gRestore() {
+  if (GD.busy || DEMO) return; if (!gToken()) return gConnect("restore");
+  GD.busy = true; renderIfPlan();
+  try {
+    const [main] = await gList(`name='${GD.FILE}'`); if (!main) { toast("No backup in Drive yet"); return; }
+    const d = convertImport(await (await gFetch(`https://www.googleapis.com/drive/v3/files/${main.id}?alt=media`)).json());
+    const fresh = !S.sessions.length && !S.weights.length, ids = new Set(S.sessions.map(s => s.id)), dates = new Set(S.weights.map(w => w.date));
+    let ns = 0, nw = 0;
+    for (const s of d.sessions) if (s && s.id && !ids.has(s.id)) { await DB.put("sessions", s); ns++; }
+    for (const w of d.weights) if (w && w.date && +w.kg && !dates.has(w.date)) { await DB.put("weights", { date: w.date, kg: +w.kg }); nw++; }
+    if (fresh) { await DB.put("meta", d.plan, "plan"); await DB.put("meta", { ...d.settings, gClientId: S.settings.gClientId }, "settings"); }
+    await loadAll(); S.arm = null; toast(ns || nw ? `Restored ${ns} sessions, ${nw} weigh-ins` : "Already up to date");
+    if (ns || nw) markDirty();
+  } catch (e) { e.message === "auth" ? gConnect("restore") : toast("Restore failed: " + e.message); }
+  finally { GD.busy = false; render(); }
+}
+function gDisconnect() {
+  const t = gToken(); if (t) fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(t), { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" } }).catch(() => {});
+  gSet("token", null); toast("Disconnected from Drive"); render();
+}
+function markDirty() { if (DEMO) return; gSet("dirty", true); scheduleBackup(); }
+function scheduleBackup() { clearTimeout(GD.t); GD.t = setTimeout(() => { if (gClient() && gToken() && navigator.onLine) gBackup(false); }, 2500); }
+window.addEventListener("online", () => { if (gGet("dirty")) scheduleBackup(); });
+function renderIfPlan() { if (S.tab === "plan" && S.loaded) render(); }
+const agoTime = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
+function driveLine() {
+  if (DEMO || !gClient()) return "";
+  return gToken() ? `<p class="muted small">☁️ Backing up to Google Drive…</p>` : `<button class="btn" data-act="gconnect">☁️ Back up to Google Drive</button>`;
+}
+function driveCard() {
+  if (DEMO) return "";
+  const st = gGet("status") || {}, tok = gToken(), left = tok ? Math.max(1, Math.round((gGet("token").exp - Date.now()) / 60000)) : 0;
+  if (!gClient()) return `<section class="card drive"><div class="spread"><h2>☁️ Google Drive backup</h2><span class="pill slow sm">Not set up</span></div>
+    <p class="muted small">Backs up your log to a hidden folder in your own Drive. One-time setup: create a free OAuth Client ID in Google Cloud (steps in the README), then paste it here.</p>
+    <span class="eyebrow">Authorized redirect URI to register</span>
+    <div class="add"><input class="in" readonly value="${esc(gRedirect())}" aria-label="Redirect URI"><button type="button" class="btn" data-act="gcopy">Copy</button></div>
+    <form class="add" data-form="gclient"><input class="in" name="cid" placeholder="xxxx.apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Google OAuth Client ID"><button class="btn grad">Save</button></form></section>`;
+  return `<section class="card drive"><div class="spread"><h2>☁️ Google Drive backup</h2>${tok ? `<span class="pill good sm">Connected</span>` : `<span class="pill slow sm">Signed out</span>`}</div>
+    <div class="dstat"><div><span class="muted small">Last backup</span><b class="num">${st.at ? agoTime(st.at) : "Never"}</b></div><div><span class="muted small">Saved</span><b class="num">${st.at ? `${st.n} session${st.n === 1 ? "" : "s"} · ${st.w} weigh-in${st.w === 1 ? "" : "s"}` : "—"}</b></div></div>
+    ${st.warn ? `<div class="nudge small">${esc(st.warn)}</div>` : ""}
+    ${GD.busy ? `<p class="muted small">Working…</p>` : tok
+      ? `<div class="row wrap"><button class="btn grad" data-act="gbackup">${S.arm === "goverwrite" ? "Tap again to overwrite" : "Back up now"}</button><button class="btn" data-act="grestore">Restore from Drive</button></div>
+         <p class="muted small">Auto-backup runs after every session and weigh-in while connected. Google sign-ins last about an hour (${left} min left); after that, tap Connect to sync.</p>`
+      : `<button class="btn grad" data-act="gconnect">Connect Google Drive</button><button class="mini" data-act="grestore">Restore from Drive</button>`}
+    <div class="row wrap">${tok ? `<button class="mini" data-act="gdisconnect">Disconnect</button>` : ""}<button class="mini" data-act="gclearid">${S.arm === "gclearid" ? "Tap again to remove ID" : "Change Client ID"}</button></div></section>`;
 }
 
 /* ================= events ================= */
@@ -757,7 +887,8 @@ $("#sheet-bg").addEventListener("click", closeSheet);
 $("#sheet").addEventListener("click", async e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "closesheet") closeSheet();
-  if (a.dataset.act === "delweight") { await DB.del("weights", a.dataset.date); S.weights = S.weights.filter(w => w.date !== a.dataset.date); weightSheet(); render(); }
+  if (a.dataset.act === "gconnect") gConnect("backup");
+  if (a.dataset.act === "delweight") { await DB.del("weights", a.dataset.date); S.weights = S.weights.filter(w => w.date !== a.dataset.date); markDirty(); weightSheet(); render(); }
 });
 $("#sheet").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
@@ -799,8 +930,14 @@ app.addEventListener("click", async e => {
   if (act === "month") { const d = +a.dataset.d, base = S.month ? parseISO(S.month) : new Date(); S.month = d === 0 ? null : iso(new Date(base.getFullYear(), base.getMonth() + d, 1)); render(); return; }
   if (act === "delsession") {
     const id = a.dataset.id; if (S.arm !== id) { S.arm = id; render(); return; }
-    S.arm = null; await DB.del("sessions", id); S.sessions = S.sessions.filter(s => s.id !== id); toast("Session deleted"); render(); return;
+    S.arm = null; await DB.del("sessions", id); S.sessions = S.sessions.filter(s => s.id !== id); markDirty(); toast("Session deleted"); render(); return;
   }
+  if (act === "gconnect") return gConnect("backup");
+  if (act === "gbackup") return gBackup(true);
+  if (act === "grestore") return gRestore();
+  if (act === "gdisconnect") return gDisconnect();
+  if (act === "gcopy") { try { await navigator.clipboard.writeText(gRedirect()); toast("Copied"); } catch (e) { a.previousElementSibling.select(); toast("Select and copy it"); } return; }
+  if (act === "gclearid") { if (S.arm !== "gclearid") { S.arm = "gclearid"; render(); return; } S.arm = null; gSet("token", null); S.settings.gClientId = ""; await saveSettings(); render(); return; }
   if (act === "export") return exportJSON();
   if (act === "csv") return exportCSV();
   if (act === "resetplan") { if (S.arm !== "resetplan") { S.arm = "resetplan"; render(); return; } S.arm = null; S.plan = clone(DEFAULT_PLAN); await savePlan(); render(); toast("Plan reset"); return; }
@@ -815,6 +952,10 @@ app.addEventListener("click", async e => {
 app.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target, form = f.dataset.form;
   if (form === "weight") { if (await saveWeight(todayISO(), num(f.kg.value))) { S.editWeight = false; render(); toast("Weigh-in logged 💪"); haptic(); } return; }
+  if (form === "gclient") {
+    const v = f.cid.value.trim(); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return toast("That doesn't look like a Client ID");
+    S.settings.gClientId = v; await saveSettings(); render(); toast("Saved. Now tap Connect"); return;
+  }
   if (form === "settings") {
     const g = num(f.goalKg.value), r = num(f.rate.value), w = Math.round(num(f.weeklyTarget.value));
     S.settings = { ...S.settings, name: f.name.value.trim().slice(0, 30), goalKg: g > 30 ? g : S.settings.goalKg, rate: r > 0 && r < 3 ? r : S.settings.rate, weeklyTarget: w >= 1 && w <= 14 ? w : S.settings.weeklyTarget };
@@ -857,11 +998,13 @@ function seedDemo() {
 
 /* ================= boot ================= */
 (async function boot() {
+  const pending = readAuthRedirect();
   const h = location.hash.slice(1); if (TABS.includes(h)) S.tab = h;
   render();
   await openStorage();
   try { await loadAll(); } catch (e) { S.plan = clone(DEFAULT_PLAN); }
   if (DEMO) seedDemo();
   S.loaded = true; ensureDraft(); render();
+  if (pending) { cleanAuthHash(); setTimeout(cleanAuthHash, 300); afterAuth(pending); } else if (gGet("dirty")) scheduleBackup();
   if ("serviceWorker" in navigator && location.protocol === "https:" && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

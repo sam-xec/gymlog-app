@@ -1,6 +1,6 @@
 /* Offline support: cache the app shell, serve it cache-first, refresh in the background.
    Bump VERSION whenever you deploy changes so phones pick up the new files. */
-const VERSION = "gymlog-v2.0.0";
+const VERSION = "gymlog-v2.1.1";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

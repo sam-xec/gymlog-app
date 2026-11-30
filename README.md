@@ -37,9 +37,34 @@ When you change the code, bump `VERSION` in `sw.js` so phones fetch the new file
 - Stored only on the device you log on. Tap **Plan → Export backup** now and then and keep the file (e.g. in Google Drive).
 - Use the home-screen app, not a Safari tab: Safari can clear data for sites you haven't opened in a while.
 
+## Google Drive backup (v2.1)
+The app saves `gymlog-backup.json` (plus one snapshot per week, last 8 kept) in a hidden app folder in **your** Drive.
+It uses the `drive.appdata` permission, so it can only see its own files. No server involved.
+
+### One-time setup (about 10 minutes, free)
+1. Go to **console.cloud.google.com** → create a project, e.g. `Gym Log`.
+2. **APIs & Services → Library** → search **Google Drive API** → **Enable**.
+3. **Google Auth Platform** (OAuth consent screen) → **Get started**:
+   - App name `Gym Log`, your Gmail as support email, Audience **External**, your Gmail as contact → Create.
+   - **Audience** → under *Test users* add your own Gmail.
+   - **Data access** → *Add or remove scopes* → tick `.../auth/drive.appdata` → Update → Save.
+4. **Clients → Create client** → type **Web application**:
+   - *Authorized JavaScript origins*: `https://<your-username>.github.io`
+   - *Authorized redirect URIs*: your app's exact address, e.g. `https://<your-username>.github.io/gymlog/`
+     (the app shows this under Plan → Google Drive backup with a Copy button; it must match exactly, trailing slash included).
+   - Create → copy the **Client ID** (`…apps.googleusercontent.com`). It isn't a secret.
+5. In the app (open it from the home-screen icon): **Plan → Google Drive backup** → paste the Client ID → Save → **Connect Google Drive**.
+   Google may say the app is unverified/in testing: that's your own app, tap Continue.
+
+### How it behaves
+- **Auto-backup** after every finished session, weigh-in, deletion and plan change while connected.
+- Google sign-ins from a browser last about **1 hour**. After that, changes wait and the card says so; tap **Connect** (one tap, no password usually) and it backs up.
+- **Restore from Drive** merges: it adds sessions/weigh-ins this phone is missing and never deletes anything. On a new phone, add the Client ID, then Restore.
+- Safety: the app won't overwrite a Drive backup that has more sessions than the phone without asking (tap Back up again to confirm).
+- While the project is in *Testing*, Google may ask you to re-approve about once a week. To stop that, publish the app (Audience → Publish app); `drive.appdata` doesn't need Google verification.
+
 ## Next phase (planned)
-Google sign-in + automatic backup of a single JSON file to a hidden Google Drive app folder (`appDataFolder`),
-then cardio/steps logging and a weekly summary. See the features overview doc.
+Cardio/steps logging and a weekly summary. See the features overview doc.
 
 ## Files
 | File | What it is |

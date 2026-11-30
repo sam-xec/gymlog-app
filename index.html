@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gym Log</title>
+<meta name="description" content="Personal gym and body-tracking log. Works offline; your data stays on your phone.">
+<meta name="theme-color" content="#0b0d17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gym Log">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<main class="wrap" id="app" aria-live="polite">
+  <div class="boot"><div class="boot-logo"></div><p>Loading your log…</p></div>
+</main>
+
+<div class="timer" id="timer" hidden>
+  <svg class="timer-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="tr-bg"/><circle cx="22" cy="22" r="19" class="tr-fg" id="timer-fg"/></svg>
+  <div class="timer-txt"><span class="timer-label" id="timer-label">Rest</span><span class="timer-time" id="timer-time">0:00</span></div>
+  <button class="timer-btn" data-timer="-15" aria-label="Remove 15 seconds">−15</button>
+  <button class="timer-btn" data-timer="15" aria-label="Add 15 seconds">+15</button>
+  <button class="timer-btn skip" data-timer="skip">Skip</button>
+</div>
+
+<nav class="tabs" aria-label="Sections"><div class="tabs-in">
+  <button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"/></svg><span>Train</span></button>
+  <button data-tab="log"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Log</span></button>
+  <button data-tab="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5-6 4 3 7-9"/><path d="M15 7h5v5"/></svg><span>Progress</span></button>
+  <button data-tab="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span>Plan</span></button>
+</div></nav>
+
+<div class="sheet-bg" id="sheet-bg" hidden></div>
+<section class="sheet" id="sheet" hidden role="dialog" aria-modal="true"></section>
+<div class="toast" id="toast" hidden role="status"></div>
+<canvas class="confetti" id="confetti" aria-hidden="true"></canvas>
+
+<script src="app.js"></script>
+</body>
+</html>

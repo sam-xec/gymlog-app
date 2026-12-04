@@ -20,6 +20,9 @@ const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isF
 const uid = p => p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clone = o => JSON.parse(JSON.stringify(o));
 const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+/* Session clock: counts from the first logged set (draft.startedAt). Wall-clock based, so it survives app restarts. */
+const elapsedTxt = () => { const st = S.draft && S.draft.startedAt; if (!st) return "0:00"; const s = Math.max(0, Math.floor((Date.now() - st) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), p = String(s % 60).padStart(2, "0"); return h ? h + ":" + String(m).padStart(2, "0") + ":" + p : m + ":" + p; };
+function tickClock() { const c = $("#sb-clock"); if (c) c.textContent = elapsedTxt(); }
 const restLabel = s => s >= 60 ? (s % 60 ? mmss(s) : s / 60 + " min") : s + " s";
 const ago = k => { const d = daysBetween(k, todayISO()); return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 14 ? d + " days ago" : fmtDay(k); };
 
@@ -127,7 +130,7 @@ const DEFAULT_PLAN = {
     X("lb-core", ["Cable crunch"], 3, 12, 15, 60),
   ],
 };
-const DEFAULT_SETTINGS = { name: "", goalKg: 79, rate: 0.5, weeklyTarget: 4 };
+const DEFAULT_SETTINGS = { name: "", goalKg: 79, rate: 0.5, weeklyTarget: 4, sound: true, vibrate: true };
 
 /* ================= state ================= */
 const S = {
@@ -313,7 +316,7 @@ function vToday() {
     </section>
     <div class="session-bar" style="--tc:${t.color}">
       <div><span class="eyebrow" style="color:${t.color}">${t.name}</span><h2>${t.sub}</h2></div>
-      <div class="sb-right"><span class="num" id="sb-count">${pr.done}/${pr.total}</span><span class="muted small">sets</span></div>
+      <div class="sb-right"><span class="num sb-clock" id="sb-clock">${elapsedTxt()}</span><span class="muted small">·</span><span class="num" id="sb-count">${pr.done}/${pr.total}</span><span class="muted small">sets</span></div>
       <div class="sb-track"><div class="sb-fill" id="sb-fill" style="width:${pr.total ? (100 * pr.done) / pr.total : 0}%"></div></div>
     </div>
     ${cards || `<div class="empty">No exercises in ${t.name}. Add some in Plan.</div>`}
@@ -459,6 +462,7 @@ function vProgress() {
     ${demoBanner()}
     <div><span class="eyebrow">Progress</span><h1>Your numbers</h1></div>
     ${hero}
+    ${aiProgressCard()}
     ${S.weights.length >= 2 ? `<div class="card"><div class="spread"><span class="eyebrow">Weight · last 12 weeks</span><span class="legend inline"><span><i class="dot"></i>Daily</span><span><i class="lineK"></i>Weekly avg</span></span></div>${weightChart()}</div>` : ""}
     ${weeks.length ? `<div class="card"><span class="eyebrow">Weekly averages · Mon–Sun</span><table class="wt"><thead><tr><th>Week</th><th>Avg kg</th><th>Change</th><th></th></tr></thead><tbody>${weekRows}</tbody></table></div>` : ""}
     <div class="tiles">
@@ -550,8 +554,12 @@ function vPlan() {
         <label>Goal weight (kg)<input class="in" name="goalKg" inputmode="decimal" value="${esc(st.goalKg)}"></label>
         <label>Target loss per week (kg)<input class="in" name="rate" inputmode="decimal" value="${esc(st.rate)}"></label>
         <label>Sessions per week<input class="in" name="weeklyTarget" inputmode="numeric" value="${esc(st.weeklyTarget)}"></label>
+        <label class="check"><input type="checkbox" name="sound" ${st.sound !== false ? "checked" : ""}>Rest-over beep</label>
+        <label class="check"><input type="checkbox" name="vibrate" ${st.vibrate !== false ? "checked" : ""}>Vibrate when rest ends</label>
+        <button type="button" class="btn" data-act="testsound">Test sound</button>
         <button class="btn grad">Save settings</button>
       </form></section>
+    ${aiSettingsCard()}
     ${driveCard()}
     <section class="card"><h2>Your data</h2>
       <p class="muted small">Everything is stored on this device${DB.kind === "idb" ? "" : " (" + DB.kind + " storage)"}. Export a backup now and then.</p>
@@ -662,6 +670,44 @@ async function finish() {
   confetti(prs.length ? 160 : 90);
 }
 
+/* ---------- AI coach: bring-your-own key, calls the Claude API directly from this device ---------- */
+const AI_MODEL = "claude-opus-5-5", AI_SDK = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+esm";
+const AI_SYSTEM = "You are a practical strength and body-composition coach reviewing one person's gym log. The data is JSON: weigh-ins (kg by date), training sessions (type, duration, notes, exercises with kg x reps per set), goal weight, target loss per week and target sessions per week. Write a concise weekly review in plain text (no markdown tables, under 250 words) with these parts: 1) Bodyweight: the trend over the last 4 weeks against the target rate, and whether you are on track for the goal. 2) Training: consistency against the target, which lifts are progressing or stalling (compare recent sessions with earlier ones), and any new PRs. 3) Notes: anything in the session notes worth acting on. 4) Three specific changes for next week. Use only the data given, and say so if the data is too thin to judge. You are not a doctor: if notes suggest pain, injury, or disordered eating, say so and recommend a professional.";
+async function saveAiKey(v) { S.aiKey = v || null; try { await DB.put("meta", v || "", "aiKey"); } catch (e) {} }
+function aiPayload() {
+  return {
+    today: todayISO(), goalKg: +S.settings.goalKg, targetLossPerWeekKg: +S.settings.rate, targetSessionsPerWeek: +S.settings.weeklyTarget,
+    weighIns: S.weights.map(w => ({ date: w.date, kg: w.kg })),
+    sessions: S.sessions.map(s => ({ date: s.date, type: TYPES[s.type]?.name || s.type, durationMin: s.durationMin, notes: s.notes || "", exercises: s.exercises.map(e => ({ exercise: e.ex, sets: e.sets.map(st => ({ kg: +st.w || 0, reps: +st.r || 0 })) })) }))
+  };
+}
+function aiProgressCard() {
+  return `<section class="card"><span class="eyebrow">AI coach</span>
+    <p class="muted small">${S.aiKey ? "A plain-English review of your weight, training and notes from the last few weeks." : "Add your Anthropic API key in Plan → AI coach to get a weekly review."}</p>
+    <button class="btn grad" data-act="aireview">Generate weekly review</button></section>`;
+}
+function aiSettingsCard() {
+  return `<section class="card"><h2>AI coach</h2>
+    <p class="muted small">Uses your own Anthropic API key. The key is stored only on this device and is not included in backups. A review sends your full history (weigh-ins, sessions and notes) to Anthropic.</p>
+    <form class="add" data-form="aikey"><input class="in" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${S.aiKey ? "Key saved. Paste a new one to replace" : "sk-ant-…"}" aria-label="Anthropic API key"><button class="btn grad">Save</button></form>
+    <div class="row wrap">${S.aiKey ? `<span class="pill good sm">Key saved</span><button class="mini danger" data-act="aiclear">Remove key</button>` : `<span class="pill slow sm">No key</span>`}</div></section>`;
+}
+async function aiReview() {
+  if (!S.aiKey) return toast("Add your API key in Plan → AI coach");
+  openSheet(`<div class="done-sheet"><h2>Weekly review</h2><p class="muted">Reading your log…</p></div>`);
+  try {
+    const { default: Anthropic } = await import(AI_SDK);
+    const client = new Anthropic({ apiKey: S.aiKey, dangerouslyAllowBrowser: true });
+    const msg = await client.messages.create({ model: AI_MODEL, max_tokens: 4000, thinking: { type: "adaptive" }, system: AI_SYSTEM, messages: [{ role: "user", content: "Here is my data as JSON. Write this week's review.\n\n" + JSON.stringify(aiPayload()) }] });
+    if (msg.stop_reason === "refusal") throw new Error("the model declined this request");
+    const text = msg.content.filter(b => b.type === "text").map(b => b.text).join("\n").trim() || "No review text came back.";
+    openSheet(`<div class="done-sheet"><h2>Weekly review</h2><div class="ai-text">${esc(text)}</div><p class="muted small">Generated by ${AI_MODEL} from your log. Not medical advice.</p><button class="btn primary big" data-act="closesheet">Done</button></div>`);
+  } catch (e) {
+    const m = e && e.status === 401 ? "Key rejected. Check it in Plan → AI coach." : "Review failed: " + (e && e.message ? e.message : "network error");
+    openSheet(`<div class="done-sheet"><h2>Weekly review</h2><p class="muted">${esc(m)}</p><button class="btn big" data-act="closesheet">Close</button></div>`);
+  }
+}
+
 /* ---------- sheet (bottom modal) ---------- */
 function openSheet(html) { $("#sheet").innerHTML = html; $("#sheet").hidden = false; $("#sheet-bg").hidden = false; requestAnimationFrame(() => { $("#sheet").classList.add("in"); $("#sheet-bg").classList.add("in"); }); }
 function closeSheet() { $("#sheet").classList.remove("in"); $("#sheet-bg").classList.remove("in"); setTimeout(() => { $("#sheet").hidden = true; $("#sheet-bg").hidden = true; }, 220); }
@@ -683,10 +729,19 @@ async function saveWeight(date, kg) {
 
 /* ================= rest timer ================= */
 const T = { end: 0, total: 0, iv: null, label: "Rest", ac: null, lock: null };
-function audio() { try { if (!T.ac) T.ac = new (window.AudioContext || window.webkitAudioContext)(); if (T.ac.state === "suspended") T.ac.resume(); } catch (e) {} }
-function beep() {
-  if (!T.ac) return;
-  [0, 0.18, 0.36].forEach((d, i) => { const o = T.ac.createOscillator(), g = T.ac.createGain(); o.type = "sine"; o.frequency.value = i === 2 ? 1180 : 880; g.gain.setValueAtTime(0.0001, T.ac.currentTime + d); g.gain.exponentialRampToValueAtTime(0.25, T.ac.currentTime + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, T.ac.currentTime + d + 0.16); o.connect(g).connect(T.ac.destination); o.start(T.ac.currentTime + d); o.stop(T.ac.currentTime + d + 0.18); });
+function audio() {
+  try {
+    if (T.ac && T.ac.state === "closed") T.ac = null;
+    if (!T.ac) T.ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (navigator.audioSession) navigator.audioSession.type = "playback"; // iOS: play even with the silent switch on
+    if (T.ac.state === "suspended") T.ac.resume();
+  } catch (e) {}
+}
+function beep(force) {
+  if (!force && S.settings.sound === false) return;
+  audio(); const ac = T.ac; if (!ac) return;
+  const play = () => { const t0 = ac.currentTime + 0.05; [0, 0.3, 0.6].forEach((d, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = "sine"; o.frequency.value = i === 2 ? 1320 : 990; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.6, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.24); o.connect(g).connect(ac.destination); o.start(t0 + d); o.stop(t0 + d + 0.26); }); };
+  if (ac.state === "running") play(); else ac.resume().then(play, () => {});
 }
 function startRest(sec, label) {
   audio(); T.total = sec; T.end = Date.now() + sec * 1000; T.label = label || "Rest";
@@ -699,7 +754,7 @@ function tickTimer() {
   $("#timer-label").textContent = left > 0 ? T.label : "Go!";
   $("#timer-time").textContent = left > 0 ? mmss(left) : "+" + mmss(-left);
   fg.style.strokeDasharray = c; fg.style.strokeDashoffset = left > 0 ? c * (1 - left / T.total) : 0;
-  if (left <= 0 && !$("#timer").classList.contains("over")) { $("#timer").classList.add("over"); beep(); haptic([200, 100, 200]); }
+  if (left <= 0 && !$("#timer").classList.contains("over")) { $("#timer").classList.add("over"); beep(); if (S.settings.vibrate !== false) haptic([200, 100, 200]); }
   if (left < -90) stopRest();
 }
 
@@ -940,6 +995,9 @@ app.addEventListener("click", async e => {
   if (act === "gdisconnect") return gDisconnect();
   if (act === "gcopy") { try { await navigator.clipboard.writeText(gRedirect()); toast("Copied"); } catch (e) { a.previousElementSibling.select(); toast("Select and copy it"); } return; }
   if (act === "gclearid") { if (S.arm !== "gclearid") { S.arm = "gclearid"; render(); return; } S.arm = null; gSet("token", null); S.settings.gClientId = ""; await saveSettings(); render(); return; }
+  if (act === "aireview") return aiReview();
+  if (act === "aiclear") { await saveAiKey(""); render(); toast("Key removed"); return; }
+  if (act === "testsound") { beep(true); haptic(); toast("Test sound. Nothing? Check the silent switch."); return; }
   if (act === "export") return exportJSON();
   if (act === "csv") return exportCSV();
   if (act === "resetplan") { if (S.arm !== "resetplan") { S.arm = "resetplan"; render(); return; } S.arm = null; S.plan = clone(DEFAULT_PLAN); await savePlan(); render(); toast("Plan reset"); return; }
@@ -954,13 +1012,17 @@ app.addEventListener("click", async e => {
 app.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target, form = f.dataset.form;
   if (form === "weight") { if (await saveWeight(todayISO(), num(f.kg.value))) { S.editWeight = false; render(); toast("Weigh-in logged"); haptic(); } return; }
+  if (form === "aikey") {
+    const v = f.key.value.trim(); if (!v) return toast("Paste your API key first");
+    await saveAiKey(v); render(); toast("Key saved on this device"); return;
+  }
   if (form === "gclient") {
     const v = f.cid.value.trim(); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return toast("That doesn't look like a Client ID");
     S.settings.gClientId = v; await saveSettings(); render(); toast("Saved. Now tap Connect"); return;
   }
   if (form === "settings") {
     const g = num(f.goalKg.value), r = num(f.rate.value), w = Math.round(num(f.weeklyTarget.value));
-    S.settings = { ...S.settings, name: f.name.value.trim().slice(0, 30), goalKg: g > 30 ? g : S.settings.goalKg, rate: r > 0 && r < 3 ? r : S.settings.rate, weeklyTarget: w >= 1 && w <= 14 ? w : S.settings.weeklyTarget };
+    S.settings = { ...S.settings, name: f.name.value.trim().slice(0, 30), goalKg: g > 30 ? g : S.settings.goalKg, rate: r > 0 && r < 3 ? r : S.settings.rate, weeklyTarget: w >= 1 && w <= 14 ? w : S.settings.weeklyTarget, sound: f.sound ? f.sound.checked : S.settings.sound, vibrate: f.vibrate ? f.vibrate.checked : S.settings.vibrate };
     await saveSettings(); render(); toast("Settings saved"); return;
   }
   if (form === "addslot") {
@@ -1005,8 +1067,9 @@ function seedDemo() {
   render();
   await openStorage();
   try { await loadAll(); } catch (e) { S.plan = clone(DEFAULT_PLAN); }
+  try { S.aiKey = (await DB.get("meta", "aiKey")) || null; } catch (e) { S.aiKey = null; }
   if (DEMO) seedDemo();
-  S.loaded = true; ensureDraft(); render();
+  S.loaded = true; ensureDraft(); render(); setInterval(tickClock, 1000);
   if (pending) { cleanAuthHash(); setTimeout(cleanAuthHash, 300); afterAuth(pending); } else if (gGet("dirty")) scheduleBackup();
   if ("serviceWorker" in navigator && location.protocol === "https:" && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

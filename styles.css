@@ -117,6 +117,7 @@ textarea.in,textarea{width:100%;min-height:76px;resize:vertical;background:var(-
 .session-bar{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:end;padding:13px 14px 14px;margin:0;border-radius:var(--r);
   background:rgba(23,23,28,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .sb-right{display:flex;align-items:baseline;gap:5px} .sb-right .num{font-size:1.4rem}
+.sb-clock{font-size:1rem;color:var(--sub)}
 .sb-track{grid-column:1/-1;height:5px;border-radius:5px;background:var(--card2);overflow:hidden;margin-top:6px}
 .sb-fill{height:100%;border-radius:5px;background:var(--accent);transition:width .4s ease}
 
@@ -259,6 +260,8 @@ table.wt td:last-child,table.wt th:last-child{text-align:right}
 .add{display:flex;gap:8px} .add .in{flex:1}
 .settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .settings .btn{grid-column:1/-1}
+.settings label.check{flex-direction:row;align-items:center;gap:10px;font-size:.92rem;color:var(--text)}
+.settings label.check input{width:18px;height:18px;accent-color:var(--accent);margin:0}
 .rules{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:7px;color:var(--sub);font-size:.9rem}
 .rules b{color:var(--text);font-weight:600}
 
@@ -279,6 +282,9 @@ table.wt td:last-child,table.wt th:last-child{text-align:right}
 @keyframes drop{from{transform:translate(-50%,-10px);opacity:0}}
 .confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:70;display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* AI coach */
+.ai-text{white-space:pre-wrap;text-align:left;width:100%;font-size:.95rem;line-height:1.55;color:var(--text)}
 
 /* drive backup */
 .drive{background:var(--card)}

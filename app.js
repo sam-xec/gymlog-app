@@ -296,7 +296,7 @@ function vToday() {
         <h1>${greeting()}</h1>
         <p class="quote">${quote}</p>
         <div class="chips">
-          <span class="chip fire">🔥 ${streak} week${streak === 1 ? "" : "s"} streak</span>
+          <span class="chip fire">${streak} week${streak === 1 ? "" : "s"} streak</span>
           ${gap != null ? `<span class="chip">Last: ${gap === 0 ? "today" : gap === 1 ? "yesterday" : gap + "d ago"}</span>` : `<span class="chip">First session ahead</span>`}
         </div>
       </div>
@@ -353,7 +353,7 @@ function cardHTML(slot, idx, ss) {
     ${slot.options.length > 1 ? `<div class="alts" role="group" aria-label="Swap exercise">${slot.options.map(o => `<button class="alt" data-alt="${esc(o)}" aria-pressed="${o === e.ex}">${esc(o)}</button>`).join("")}</div>` : ""}
     <div class="last">Last: ${lastTxt}</div>
     ${stage}
-    ${h ? `<div class="hint ${h.up ? "up" : ""}">${h.up ? "🚀" : "🎯"} ${esc(h.txt)}</div>` : ""}
+    ${h ? `<div class="hint ${h.up ? "up" : ""}">${esc(h.txt)}</div>` : ""}
     ${slot.note ? `<p class="note-line">${esc(slot.note)}</p>` : ""}
     <div class="sets">
       <div class="set head"><span>Set</span><span>${wl}</span><span>${rl}</span><span></span></div>
@@ -437,7 +437,7 @@ function vProgress() {
         ${cur.change != null ? `<span class="pill ${st.cls} lg">${cur.change > 0 ? "+" : ""}${r1(cur.change)} kg · ${st.txt}</span>` : ""}</div>
       <div class="hw-stats">
         <div><b class="num ${lost < 0 ? "good-t" : ""}">${lost > 0 ? "+" : ""}${r1(lost)}</b><span>kg since start</span></div>
-        <div><b class="num">${toGo > 0 ? r1(toGo) : "🎯"}</b><span>${toGo > 0 ? "kg to " + n2(goal) : "Goal reached"}</span></div>
+        <div><b class="num">${toGo > 0 ? r1(toGo) : "0"}</b><span>${toGo > 0 ? "kg to " + n2(goal) : "Goal reached"}</span></div>
         <div><b class="num">${eta ? fmtShort(eta) : "—"}</b><span>Goal ETA</span></div>
       </div>
       <div class="goalbar"><div style="width:${Math.max(4, Math.min(100, first && first.avg > goal ? (100 * (first.avg - cur.avg)) / (first.avg - goal) : 0))}%"></div></div>
@@ -502,7 +502,7 @@ function weightChart() {
   const area = wp.length > 1 ? `<path d="${path} L${wp[wp.length - 1].x.toFixed(1)} ${H - B} L${wp[0].x.toFixed(1)} ${H - B} Z" fill="url(#wa)"/>` : "";
   return `<div class="chartbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Body weight over the last 12 weeks">
     <defs><linearGradient id="wl" x1="0" x2="1"><stop offset="0" stop-color="#ffb21a"/><stop offset="1" stop-color="#ff3d77"/></linearGradient>
-    <linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3d77" stop-opacity=".28"/><stop offset="1" stop-color="#ff3d77" stop-opacity="0"/></linearGradient></defs>
+    <linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d7ff0" stop-opacity=".25"/><stop offset="1" stop-color="#3d7ff0" stop-opacity="0"/></linearGradient></defs>
     ${g}${showGoal ? `<line x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}" class="goal"/><text x="${W - R}" y="${y(goal) - 5}" class="axis goal-t" text-anchor="end">Goal ${n2(goal)}</text>` : ""}
     ${area}${dots}${wp.length > 1 ? `<path d="${path}" class="wline"/>` : ""}${wp.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" class="wpt"/>`).join("")}
     <text x="${L}" y="${H - 6}" class="axis">${fmtShort(start)}</text><text x="${W - R}" y="${H - 6}" class="axis" text-anchor="end">Today</text></svg></div>`;
@@ -515,7 +515,7 @@ function lineChart(pts, unit) {
   let g = ""; for (let v = lo; v <= hi + 1e-9; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 3.5}" class="axis" text-anchor="end">${n2(r1(v))}</text>`;
   const d = pts.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p.y).toFixed(1)).join(" "), lp = pts[pts.length - 1];
   return `<div class="chartbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lift progress in ${unit}">
-    <defs><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9d7bff" stop-opacity=".35"/><stop offset="1" stop-color="#9d7bff" stop-opacity="0"/></linearGradient>
+    <defs><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6aa8ff" stop-opacity=".25"/><stop offset="1" stop-color="#6aa8ff" stop-opacity="0"/></linearGradient>
     <linearGradient id="ll" x1="0" x2="1"><stop offset="0" stop-color="#33c3ff"/><stop offset="1" stop-color="#9d7bff"/></linearGradient></defs>
     ${g}<path d="${d} L${x(t1).toFixed(1)} ${H - B} L${x(t0).toFixed(1)} ${H - B} Z" fill="url(#la)"/>
     <path d="${d}" class="lline"/>${pts.length <= 40 ? pts.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="2.6" class="lpt"/>`).join("") : ""}
@@ -625,7 +625,7 @@ function tickSet(card, row) {
   saveDraft(); refreshCard(card); haptic(isPR ? [20, 40, 20] : 15);
   const allDone = e.sets.every(s => s.done);
   startRest(slot.rest, allDone ? "Next exercise" : "Rest");
-  if (isPR) { confetti(40, rect.right - 30, rect.top + rect.height / 2); toast("New PR on " + e.ex + " 🏆"); }
+  if (isPR) { confetti(40, rect.right - 30, rect.top + rect.height / 2); toast("New PR on " + e.ex); }
 }
 
 /* ---------- finishing ---------- */
@@ -644,7 +644,7 @@ async function finish() {
   stopRest(); render(); window.scrollTo(0, 0);
   const sets = exercises.reduce((n, e) => n + e.sets.length, 0), vol = sessionVolume(s);
   openSheet(`<div class="done-sheet" style="--tc:${TYPES[s.type].color}">
-    <div class="trophy">${prs.length ? "🏆" : "💪"}</div>
+    <div class="trophy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${prs.length ? "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3" : "M5 12.5l4.5 4.5L19 7.5"}"/></svg></div>
     <h2>${prs.length ? prs.length + " new PR" + (prs.length > 1 ? "s" : "") + "!" : "Session done!"}</h2>
     <p class="muted">${TYPES[s.type].name} · ${fmtDay(s.date)}</p>
     <div class="tiles three">
@@ -783,7 +783,7 @@ function readAuthRedirect() {
 }
 async function afterAuth(r) {
   if (r.error) return toast(r.error);
-  toast("Google Drive connected ☁️");
+  toast("Google Drive connected");
   if (r.action === "restore") await gRestore(); else await gBackup(true);
 }
 async function gFetch(url, opt = {}) {
@@ -821,7 +821,7 @@ async function gBackup(manual) {
     const old = snaps.filter(f => f.name !== snapName).sort((a, b) => (a.name < b.name ? 1 : -1)).slice(GD.KEEP - 1);
     for (const f of old) await gFetch("https://www.googleapis.com/drive/v3/files/" + f.id, { method: "DELETE" }).catch(() => {});
     gSet("dirty", null); gSet("status", { at: Date.now(), n: data.sessions.length, w: data.weights.length });
-    if (manual) toast("Backed up to Drive ☁️");
+    if (manual) toast("Backed up to Drive");
   } catch (e) {
     if (e.message === "auth") { gSet("status", { ...(gGet("status") || {}), warn: "Sign-in expired. Tap Connect to back up." }); if (manual) gConnect("backup"); }
     else { gSet("status", { ...(gGet("status") || {}), warn: "Last backup failed: " + e.message }); if (manual) toast("Backup failed: " + e.message); }
@@ -855,17 +855,17 @@ function renderIfPlan() { if (S.tab === "plan" && S.loaded) render(); }
 const agoTime = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
 function driveLine() {
   if (DEMO || !gClient()) return "";
-  return gToken() ? `<p class="muted small">☁️ Backing up to Google Drive…</p>` : `<button class="btn" data-act="gconnect">☁️ Back up to Google Drive</button>`;
+  return gToken() ? `<p class="muted small">Backing up to Google Drive…</p>` : `<button class="btn" data-act="gconnect">Back up to Google Drive</button>`;
 }
 function driveCard() {
   if (DEMO) return "";
   const st = gGet("status") || {}, tok = gToken(), left = tok ? Math.max(1, Math.round((gGet("token").exp - Date.now()) / 60000)) : 0;
-  if (!gClient()) return `<section class="card drive"><div class="spread"><h2>☁️ Google Drive backup</h2><span class="pill slow sm">Not set up</span></div>
+  if (!gClient()) return `<section class="card drive"><div class="spread"><h2>Google Drive backup</h2><span class="pill slow sm">Not set up</span></div>
     <p class="muted small">Backs up your log to a hidden folder in your own Drive. One-time setup: create a free OAuth Client ID in Google Cloud (steps in the README), then paste it here.</p>
     <span class="eyebrow">Authorized redirect URI to register</span>
     <div class="add"><input class="in" readonly value="${esc(gRedirect())}" aria-label="Redirect URI"><button type="button" class="btn" data-act="gcopy">Copy</button></div>
     <form class="add" data-form="gclient"><input class="in" name="cid" placeholder="xxxx.apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Google OAuth Client ID"><button class="btn grad">Save</button></form></section>`;
-  return `<section class="card drive"><div class="spread"><h2>☁️ Google Drive backup</h2>${tok ? `<span class="pill good sm">Connected</span>` : `<span class="pill slow sm">Signed out</span>`}</div>
+  return `<section class="card drive"><div class="spread"><h2>Google Drive backup</h2>${tok ? `<span class="pill good sm">Connected</span>` : `<span class="pill slow sm">Signed out</span>`}</div>
     <div class="dstat"><div><span class="muted small">Last backup</span><b class="num">${st.at ? agoTime(st.at) : "Never"}</b></div><div><span class="muted small">Saved</span><b class="num">${st.at ? `${st.n} session${st.n === 1 ? "" : "s"} · ${st.w} weigh-in${st.w === 1 ? "" : "s"}` : "—"}</b></div></div>
     ${st.warn ? `<div class="nudge small">${esc(st.warn)}</div>` : ""}
     ${GD.busy ? `<p class="muted small">Working…</p>` : tok
@@ -951,7 +951,7 @@ app.addEventListener("click", async e => {
 });
 app.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target, form = f.dataset.form;
-  if (form === "weight") { if (await saveWeight(todayISO(), num(f.kg.value))) { S.editWeight = false; render(); toast("Weigh-in logged 💪"); haptic(); } return; }
+  if (form === "weight") { if (await saveWeight(todayISO(), num(f.kg.value))) { S.editWeight = false; render(); toast("Weigh-in logged"); haptic(); } return; }
   if (form === "gclient") {
     const v = f.cid.value.trim(); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return toast("That doesn't look like a Client ID");
     S.settings.gClientId = v; await saveSettings(); render(); toast("Saved. Now tap Connect"); return;

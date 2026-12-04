@@ -671,7 +671,7 @@ async function finish() {
 }
 
 /* ---------- AI coach: bring-your-own key, calls the Claude API directly from this device ---------- */
-const AI_MODEL = "claude-opus-5-5", AI_SDK = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+esm";
+const AI_MODEL = "gemini-3.8-flash", AI_URL = m => "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent";
 const AI_SYSTEM = "You are a practical strength and body-composition coach reviewing one person's gym log. The data is JSON: weigh-ins (kg by date), training sessions (type, duration, notes, exercises with kg x reps per set), goal weight, target loss per week and target sessions per week. Write a concise weekly review in plain text (no markdown tables, under 250 words) with these parts: 1) Bodyweight: the trend over the last 4 weeks against the target rate, and whether you are on track for the goal. 2) Training: consistency against the target, which lifts are progressing or stalling (compare recent sessions with earlier ones), and any new PRs. 3) Notes: anything in the session notes worth acting on. 4) Three specific changes for next week. Use only the data given, and say so if the data is too thin to judge. You are not a doctor: if notes suggest pain, injury, or disordered eating, say so and recommend a professional.";
 async function saveAiKey(v) { S.aiKey = v || null; try { await DB.put("meta", v || "", "aiKey"); } catch (e) {} }
 function aiPayload() {
@@ -683,27 +683,28 @@ function aiPayload() {
 }
 function aiProgressCard() {
   return `<section class="card"><span class="eyebrow">AI coach</span>
-    <p class="muted small">${S.aiKey ? "A plain-English review of your weight, training and notes from the last few weeks." : "Add your Anthropic API key in Plan → AI coach to get a weekly review."}</p>
+    <p class="muted small">${S.aiKey ? "A plain-English review of your weight, training and notes from the last few weeks." : "Add your free Gemini API key in Plan → AI coach to get a weekly review."}</p>
     <button class="btn grad" data-act="aireview">Generate weekly review</button></section>`;
 }
 function aiSettingsCard() {
   return `<section class="card"><h2>AI coach</h2>
-    <p class="muted small">Uses your own Anthropic API key. The key is stored only on this device and is not included in backups. A review sends your full history (weigh-ins, sessions and notes) to Anthropic.</p>
-    <form class="add" data-form="aikey"><input class="in" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${S.aiKey ? "Key saved. Paste a new one to replace" : "sk-ant-…"}" aria-label="Anthropic API key"><button class="btn grad">Save</button></form>
+    <p class="muted small">Uses your own free Gemini API key from Google AI Studio. The key is stored only on this device and is not included in backups. A review sends your full history (weigh-ins, sessions and notes) to Google. On the free tier, Google may use that data to improve its products and human reviewers may read it.</p>
+    <form class="add" data-form="aikey"><input class="in" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${S.aiKey ? "Key saved. Paste a new one to replace" : "AIza…"}" aria-label="Gemini API key"><button class="btn grad">Save</button></form>
     <div class="row wrap">${S.aiKey ? `<span class="pill good sm">Key saved</span><button class="mini danger" data-act="aiclear">Remove key</button>` : `<span class="pill slow sm">No key</span>`}</div></section>`;
 }
 async function aiReview() {
   if (!S.aiKey) return toast("Add your API key in Plan → AI coach");
   openSheet(`<div class="done-sheet"><h2>Weekly review</h2><p class="muted">Reading your log…</p></div>`);
   try {
-    const { default: Anthropic } = await import(AI_SDK);
-    const client = new Anthropic({ apiKey: S.aiKey, dangerouslyAllowBrowser: true });
-    const msg = await client.messages.create({ model: AI_MODEL, max_tokens: 4000, thinking: { type: "adaptive" }, system: AI_SYSTEM, messages: [{ role: "user", content: "Here is my data as JSON. Write this week's review.\n\n" + JSON.stringify(aiPayload()) }] });
-    if (msg.stop_reason === "refusal") throw new Error("the model declined this request");
-    const text = msg.content.filter(b => b.type === "text").map(b => b.text).join("\n").trim() || "No review text came back.";
+    const res = await fetch(AI_URL(AI_MODEL), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": S.aiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: AI_SYSTEM }] }, contents: [{ role: "user", parts: [{ text: "Here is my data as JSON. Write this week's review.\n\n" + JSON.stringify(aiPayload()) }] }], generationConfig: { maxOutputTokens: 4000 } }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const err = new Error((data.error && data.error.message) || "HTTP " + res.status); err.status = res.status; throw err; }
+    const cand = (data.candidates || [])[0];
+    if (!cand || !cand.content) throw new Error(data.promptFeedback && data.promptFeedback.blockReason ? "the request was blocked (" + data.promptFeedback.blockReason + ")" : "no answer came back");
+    const text = cand.content.parts.map(p => p.text || "").join("").trim() || "No review text came back.";
     openSheet(`<div class="done-sheet"><h2>Weekly review</h2><div class="ai-text">${esc(text)}</div><p class="muted small">Generated by ${AI_MODEL} from your log. Not medical advice.</p><button class="btn primary big" data-act="closesheet">Done</button></div>`);
   } catch (e) {
-    const m = e && e.status === 401 ? "Key rejected. Check it in Plan → AI coach." : "Review failed: " + (e && e.message ? e.message : "network error");
+    const m = e && (e.status === 400 || e.status === 403) ? "Key rejected or no access. Check it in Plan → AI coach. (" + e.message + ")" : "Review failed: " + (e && e.message ? e.message : "network error");
     openSheet(`<div class="done-sheet"><h2>Weekly review</h2><p class="muted">${esc(m)}</p><button class="btn big" data-act="closesheet">Close</button></div>`);
   }
 }

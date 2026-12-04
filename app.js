@@ -333,9 +333,11 @@ function cardHTML(slot, idx, ss) {
   const stage = /pull-up/i.test(e.ex) && slot.kind === "bw" ? `<div class="stage">${pullupStage(e.ex).txt}</div>` : "";
   const rows = e.sets.map((st, i) => {
     const ph = placeholders(slot, e.ex, i);
+    const pv = last && last.sets[i], prevTxt = pv ? `${slot.kind === "bw" && !(+pv.w > 0) ? "BW" : n2(+pv.w)}×${pv.r}` : "–";
     const isPR = st.done && best > 0 && score(slot.kind, st.w, st.r) > best + 1e-6;
     return `<div class="set ${st.done ? "done" : ""}" data-i="${i}">
       <span class="sn">${i + 1}</span>
+      <span class="prev">${prevTxt}</span>
       <input class="in" data-f="w" inputmode="decimal" enterkeyhint="next" value="${esc(st.w)}" placeholder="${esc(ph.w || "0")}" aria-label="Set ${i + 1} ${wl}">
       <input class="in" data-f="r" inputmode="numeric" enterkeyhint="done" value="${esc(st.r)}" placeholder="${esc(ph.r)}" aria-label="Set ${i + 1} ${rl}">
       <button class="tick" data-act="tick" aria-label="${st.done ? "Undo" : "Log"} set ${i + 1}" aria-pressed="${st.done}"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
@@ -356,7 +358,7 @@ function cardHTML(slot, idx, ss) {
     ${h ? `<div class="hint ${h.up ? "up" : ""}">${esc(h.txt)}</div>` : ""}
     ${slot.note ? `<p class="note-line">${esc(slot.note)}</p>` : ""}
     <div class="sets">
-      <div class="set head"><span>Set</span><span>${wl}</span><span>${rl}</span><span></span></div>
+      <div class="set head"><span>Set</span><span>Previous</span><span>${wl}</span><span>${rl}</span><span></span></div>
       ${rows}
     </div>
     <div class="ex-actions"><button class="mini" data-act="addset">+ Add set</button>${e.sets.length > 1 ? `<button class="mini" data-act="rmset">Remove set</button>` : ""}</div>

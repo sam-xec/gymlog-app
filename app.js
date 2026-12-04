@@ -601,7 +601,8 @@ function render() {
   if (!S.loaded) return;
   $("#app").innerHTML = { today: vToday, log: vLog, progress: vProgress, plan: vPlan }[S.tab]();
 }
-function go(tab) { S.tab = tab; S.arm = null; try { history.replaceState(null, "", location.search + "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
+/* Tab lives in memory only. Writing it to the URL made home-screen web apps reopen on the last tab. */
+function go(tab) { S.tab = tab; S.arm = null; render(); window.scrollTo(0, 0); }
 let toastT;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; t.classList.remove("in"); void t.offsetWidth; t.classList.add("in"); clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600); }
 function haptic(ms = 12) { try { navigator.vibrate?.(ms); } catch (e) {} }
@@ -771,7 +772,7 @@ function gConnect(pending) {
   location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + q;
 }
 /* Runs first on boot: picks the token out of the #fragment Google sends back. */
-function cleanAuthHash() { if (/access_token|error=/.test(location.hash)) try { history.replaceState(null, "", location.pathname + location.search + "#plan"); } catch (e) { location.hash = "plan"; } }
+function cleanAuthHash() { if (/access_token|error=/.test(location.hash)) try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { location.hash = ""; } }
 function readAuthRedirect() {
   const hash = location.hash.slice(1); if (!/(^|&)(access_token|error)=/.test(hash)) return null;
   const p = new URLSearchParams(hash), state = gGet("state"), pending = gGet("pending");
@@ -879,7 +880,6 @@ function driveCard() {
 
 /* ================= events ================= */
 document.querySelector("nav.tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab); });
-window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== S.tab) go(h); });
 $("#timer").addEventListener("click", e => {
   const b = e.target.closest("[data-timer]"); if (!b) return; const v = b.dataset.timer;
   if (v === "skip") return stopRest();
@@ -1001,7 +1001,7 @@ function seedDemo() {
 /* ================= boot ================= */
 (async function boot() {
   const pending = readAuthRedirect();
-  const h = location.hash.slice(1); if (TABS.includes(h)) S.tab = h;
+  if (TABS.includes(location.hash.slice(1))) try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   render();
   await openStorage();
   try { await loadAll(); } catch (e) { S.plan = clone(DEFAULT_PLAN); }
